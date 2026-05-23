@@ -40,7 +40,7 @@ document.getElementById('signup-form').addEventListener('submit', async (e) => {
     const data = await res.json();
     if (!res.ok) { errorEl.textContent = data.detail; errorEl.style.display = 'block'; return; }
     localStorage.setItem('token', data.access_token);
-    window.location.href = '/app';
+    window.location.href = '/app/subscribe';
   } catch (err) {
     errorEl.textContent = 'Network error. Please try again.';
     errorEl.style.display = 'block';
