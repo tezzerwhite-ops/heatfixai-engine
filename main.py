@@ -35,6 +35,10 @@ app = FastAPI(title="AI Quoting Engine", version="1.0.0")
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
+# Ensure required directories exist
+os.makedirs(os.path.join(BASE_DIR, "uploads"), exist_ok=True)
+os.makedirs(os.path.join(BASE_DIR, "data"), exist_ok=True)
+
 app.mount("/static", StaticFiles(directory=os.path.join(BASE_DIR, "static")), name="static")
 app.mount("/uploads", StaticFiles(directory=os.path.join(BASE_DIR, "uploads")), name="uploads")
 
