@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Subscribe — AI Quoting Engine</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<nav class="nav">
+  <a href="/app" class="nav-brand">&#9889; Quote<span>Engine</span></a>
+  <div class="nav-links">
+    <a href="/app">Dashboard</a>
+    <a href="/app/quote/new">New Quote</a>
+    <a href="/app/customers">Customers</a>
+    <a href="/app/settings">Settings</a>
+    <a href="#" onclick="localStorage.removeItem('token');window.location.href='/'">Logout</a>
+  </div>
+</nav>
+
+<div class="container page">
+  <h2 style="text-align:center; color:var(--navy); margin-bottom:8px;">Choose Your Plan</h2>
+  <p style="text-align:center; color:var(--grey-500); margin-bottom:40px;">14-day free trial on all plans. No credit card required.</p>
+
+  <div id="sub-error" class="alert alert-error" style="display:none;"></div>
+
+  <div class="pricing-grid">
+    <div class="pricing-card">
+      <div class="pricing-name">Basic</div>
+      <div class="pricing-price">&pound;99<small>/month</small></div>
+      <ul class="pricing-features">
+        <li>Up to 50 quotes per month</li>
+        <li>AI diagnostic questions</li>
+        <li>Professional PDF quotes</li>
+        <li>Customer management</li>
+        <li>Quote status tracking</li>
+        <li>Email support</li>
+      </ul>
+      <button class="btn btn-outline" style="width:100%;" onclick="subscribe('basic')">Choose Basic</button>
+    </div>
+
+    <div class="pricing-card featured">
+      <div class="pricing-name">Pro</div>
+      <div class="pricing-price">&pound;149<small>/month</small></div>
+      <ul class="pricing-features">
+        <li>Unlimited quotes</li>
+        <li>Everything in Basic</li>
+        <li>Custom branding & logo</li>
+        <li>Quote follow-up reminders</li>
+        <li>Priority AI processing</li>
+        <li>Phone support</li>
+      </ul>
+      <button class="btn btn-primary" style="width:100%;" onclick="subscribe('pro')">Choose Pro</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const API = {
+  headers: () => ({'Content-Type': 'application/json', 'Authorization': `Bearer ${localStorage.getItem('token')}`}),
+  async fetch(url, opts = {}) {
+    const res = await fetch(url, {...opts, headers: {...this.headers(), ...opts.headers}});
+    if (res.status === 401) { localStorage.removeItem('token'); window.location.href = '/login'; return null; }
+    return res;
+  }
+};
+
+async function subscribe(plan) {
+  const err = document.getElementById('sub-error');
+  err.style.display = 'none';
+  const res = await API.fetch('/api/stripe/create-checkout-session', {
+    method: 'POST', body: JSON.stringify({plan})
+  });
+  if (!res) return;
+  const data = await res.json();
+  if (!res.ok) { err.textContent = data.detail || 'Failed to create checkout session.'; err.style.display = 'block'; return; }
+  window.location.href = data.url;
+}
+</script>
+</body>
+</html>

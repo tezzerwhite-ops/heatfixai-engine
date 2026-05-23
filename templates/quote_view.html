@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Quote Details — AI Quoting Engine</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<nav class="nav">
+  <a href="/app" class="nav-brand">&#9889; Quote<span>Engine</span></a>
+  <div class="nav-links">
+    <a href="/app">Dashboard</a>
+    <a href="/app/quote/new">New Quote</a>
+    <a href="/app/customers">Customers</a>
+    <a href="/app/settings">Settings</a>
+    <a href="#" onclick="localStorage.removeItem('token');window.location.href='/'">Logout</a>
+  </div>
+</nav>
+
+<div class="container page">
+  <div class="flex-between mb-3">
+    <div>
+      <a href="/app" style="font-size:14px;">&larr; Back to Dashboard</a>
+      <h2 style="color:var(--navy);" id="view-title">Loading...</h2>
+      <span id="view-ref" style="font-size:14px;color:var(--grey-500);"></span>
+    </div>
+    <div class="flex gap-2" id="action-buttons"></div>
+  </div>
+
+  <div id="quote-content">
+    <div class="card"><p style="text-align:center;color:var(--grey-400);">Loading quote...</p></div>
+  </div>
+</div>
+
+<script>
+const quoteId = window.location.pathname.split('/').pop();
+const API = {
+  headers: () => ({'Content-Type': 'application/json', 'Authorization': `Bearer ${localStorage.getItem('token')}`}),
+  async fetch(url, opts = {}) {
+    const res = await fetch(url, {...opts, headers: {...this.headers(), ...opts.headers}});
+    if (res.status === 401) { localStorage.removeItem('token'); window.location.href = '/login'; return null; }
+    return res;
+  }
+};
+
+async function loadQuote() {
+  const res = await API.fetch(`/api/quotes/${quoteId}`);
+  if (!res) return;
+  const q = await res.json();
+
+  document.getElementById('view-title').textContent = q.job_title || 'Quote';
+  document.getElementById('view-ref').textContent = `${q.reference} | ${q.customer_name || 'No customer'} | Created ${new Date(q.created_at).toLocaleDateString('en-GB')}`;
+
+  // Action buttons
+  const actions = document.getElementById('action-buttons');
+  let btns = `<a href="/api/quotes/${quoteId}/pdf" class="btn btn-outline btn-sm" target="_blank">Download PDF</a>`;
+  if (q.status === 'draft') btns += `<button class="btn btn-primary btn-sm" onclick="markSent()">Mark as Sent</button>`;
+  if (q.status === 'sent') btns += `<button class="btn btn-outline btn-sm" onclick="updateStatus('viewed')">Mark Viewed</button><button class="btn btn-success btn-sm" onclick="updateStatus('accepted')">Accepted</button><button class="btn btn-danger btn-sm" onclick="updateStatus('declined')">Declined</button><button class="btn btn-outline btn-sm" onclick="sendReminder()">Send Reminder</button>`;
+  actions.innerHTML = btns;
+
+  // Quote content
+  const items = q.line_items || [];
+  let itemsHtml = '<div class="line-item-row line-item-header"><span>Description</span><span>Qty/Hrs</span><span>Unit Price</span><span>Total</span></div>';
+  items.forEach(item => {
+    itemsHtml += `<div class="line-item-row">
+      <span>${item.description}</span><span>${(item.quantity||0).toFixed(1)}</span><span>£${(item.unit_price||0).toFixed(2)}</span><span>£${(item.total||0).toFixed(2)}</span>
+    </div>`;
+  });
+
+  const timelineHtml = `
+    <div style="display:flex;gap:24px;font-size:13px;color:var(--grey-500);margin-bottom:16px;">
+      <span>Created: ${new Date(q.created_at).toLocaleDateString('en-GB')}</span>
+      ${q.sent_at ? `<span>Sent: ${new Date(q.sent_at).toLocaleDateString('en-GB')}</span>` : ''}
+      ${q.viewed_at ? `<span>Viewed: ${new Date(q.viewed_at).toLocaleDateString('en-GB')}</span>` : ''}
+      ${q.accepted_at ? `<span style="color:var(--green);">Accepted: ${new Date(q.accepted_at).toLocaleDateString('en-GB')}</span>` : ''}
+      ${q.declined_at ? `<span style="color:var(--red);">Declined: ${new Date(q.declined_at).toLocaleDateString('en-GB')}</span>` : ''}
+    </div>
+  `;
+
+  document.getElementById('quote-content').innerHTML = `
+    ${timelineHtml}
+    <div class="card">
+      <div class="card-header">Price Breakdown <span class="badge badge-${q.status}" style="margin-left:8px;">${q.status}</span></div>
+      ${itemsHtml}
+      <div class="totals-box mt-3">
+        <div class="totals-row"><span>Labour</span><span>£${(q.total_labour||0).toFixed(2)}</span></div>
+        <div class="totals-row"><span>Materials</span><span>£${(q.total_materials||0).toFixed(2)}</span></div>
+        <div class="totals-row"><span>Subtotal</span><span>£${(q.subtotal||0).toFixed(2)}</span></div>
+        <div class="totals-row"><span>VAT (${(q.vat_rate||20).toFixed(0)}%)</span><span>£${(q.vat_amount||0).toFixed(2)}</span></div>
+        <div class="totals-row total"><span>TOTAL</span><span>£${(q.total||0).toFixed(2)}</span></div>
+      </div>
+    </div>
+    ${q.job_description ? `<div class="card"><div class="card-header">Scope of Work</div><p style="color:var(--grey-700);">${q.job_description}</p></div>` : ''}
+    ${q.terms ? `<div class="card"><div class="card-header">Terms & Conditions</div><p style="color:var(--grey-700);font-size:13px;">${q.terms}</p></div>` : ''}
+    ${q.reminder_count > 0 ? `<div class="card"><div class="card-header">Follow-up</div><p class="text-muted">${q.reminder_count} reminder${q.reminder_count!==1?'s':''} sent. Last: ${q.last_reminder_at ? new Date(q.last_reminder_at).toLocaleDateString('en-GB') : 'N/A'}</p></div>` : ''}
+  `;
+}
+
+async function markSent() {
+  const res = await API.fetch(`/api/quotes/${quoteId}/send`, {method:'POST'});
+  if (res) loadQuote();
+}
+async function updateStatus(status) {
+  const res = await API.fetch(`/api/quotes/${quoteId}/status-update`, {method:'PUT', body: JSON.stringify({status})});
+  if (res) loadQuote();
+}
+async function sendReminder() {
+  const res = await API.fetch(`/api/quotes/${quoteId}/reminder`, {method:'POST'});
+  if (res) { alert('Reminder sent!'); loadQuote(); }
+}
+
+loadQuote();
+</script>
+</body>
+</html>

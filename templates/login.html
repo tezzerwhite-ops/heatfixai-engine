@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Log In — AI Quoting Engine</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body class="auth-page">
+<div class="auth-card">
+  <h2>Welcome Back</h2>
+  <p>Log in to your quoting dashboard.</p>
+  <form id="login-form">
+    <div class="form-group">
+      <label class="form-label">Email</label>
+      <input type="email" name="email" class="form-input" placeholder="you@yourcompany.co.uk" required autofocus>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Password</label>
+      <input type="password" name="password" class="form-input" placeholder="Your password" required>
+    </div>
+    <div id="error" class="alert alert-error" style="display:none;"></div>
+    <button type="submit" class="btn btn-primary" style="width:100%;">Log In</button>
+  </form>
+  <p style="text-align:center; margin-top:16px; font-size:14px;">Don't have an account? <a href="/signup">Sign up free</a></p>
+</div>
+
+<script>
+document.getElementById('login-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const errorEl = document.getElementById('error');
+  errorEl.style.display = 'none';
+  const email = e.target.email.value;
+  const password = e.target.password.value;
+  try {
+    const res = await fetch('/api/auth/login', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({email, password})
+    });
+    const data = await res.json();
+    if (!res.ok) { errorEl.textContent = data.detail; errorEl.style.display = 'block'; return; }
+    localStorage.setItem('token', data.access_token);
+    window.location.href = '/app';
+  } catch (err) {
+    errorEl.textContent = 'Network error. Please try again.';
+    errorEl.style.display = 'block';
+  }
+});
+</script>
+</body>
+</html>

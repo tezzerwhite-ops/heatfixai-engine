@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Customers — AI Quoting Engine</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<nav class="nav">
+  <a href="/app" class="nav-brand">&#9889; Quote<span>Engine</span></a>
+  <div class="nav-links">
+    <a href="/app">Dashboard</a>
+    <a href="/app/quote/new">New Quote</a>
+    <a href="/app/customers" class="active">Customers</a>
+    <a href="/app/settings">Settings</a>
+    <a href="#" onclick="localStorage.removeItem('token');window.location.href='/'">Logout</a>
+  </div>
+</nav>
+
+<div class="container page">
+  <div class="flex-between mb-3">
+    <h2 style="color:var(--navy);">Customers</h2>
+    <button class="btn btn-primary" onclick="showAddForm()">+ Add Customer</button>
+  </div>
+
+  <!-- Add/Edit Form -->
+  <div class="card" id="customer-form" style="display:none;">
+    <div class="card-header" id="form-title">Add Customer</div>
+    <input type="hidden" id="edit-id">
+    <div class="grid-2">
+      <div class="form-group"><label class="form-label">Name *</label><input type="text" id="cust-name" class="form-input" required></div>
+      <div class="form-group"><label class="form-label">Email</label><input type="email" id="cust-email" class="form-input"></div>
+      <div class="form-group"><label class="form-label">Phone</label><input type="text" id="cust-phone" class="form-input"></div>
+      <div class="form-group"><label class="form-label">Address</label><input type="text" id="cust-address" class="form-input"></div>
+    </div>
+    <div class="form-group"><label class="form-label">Notes</label><textarea id="cust-notes" class="form-input" rows="2"></textarea></div>
+    <div id="form-error" class="alert alert-error" style="display:none;"></div>
+    <div class="flex gap-2">
+      <button class="btn btn-primary" onclick="saveCustomer()">Save</button>
+      <button class="btn btn-outline" onclick="hideForm()">Cancel</button>
+    </div>
+  </div>
+
+  <!-- Customers Table -->
+  <div class="card">
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Quotes</th><th>Added</th><th>Actions</th></tr></thead>
+        <tbody id="customers-tbody"><tr><td colspan="6" style="text-align:center;color:var(--grey-400);">Loading...</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script>
+const API = {
+  headers: () => ({'Content-Type': 'application/json', 'Authorization': `Bearer ${localStorage.getItem('token')}`}),
+  async fetch(url, opts = {}) {
+    const res = await fetch(url, {...opts, headers: {...this.headers(), ...opts.headers}});
+    if (res.status === 401) { localStorage.removeItem('token'); window.location.href = '/login'; return null; }
+    return res;
+  }
+};
+
+async function loadCustomers() {
+  const res = await API.fetch('/api/customers');
+  if (!res) return;
+  const customers = await res.json();
+  const tbody = document.getElementById('customers-tbody');
+  if (customers.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:40px;color:var(--grey-500);">No customers yet. <a href="#" onclick="showAddForm()">Add your first customer.</a></td></tr>';
+    return;
+  }
+  tbody.innerHTML = customers.map(c => `
+    <tr>
+      <td><strong>${c.name}</strong></td>
+      <td>${c.email || '-'}</td>
+      <td>${c.phone || '-'}</td>
+      <td>-</td>
+      <td style="font-size:13px;color:var(--grey-500);">${new Date(c.created_at).toLocaleDateString('en-GB')}</td>
+      <td>
+        <button class="btn btn-sm btn-outline" onclick="editCustomer(${c.id}, '${c.name.replace(/'/g,"\\'")}', '${(c.email||'').replace(/'/g,"\\'")}', '${(c.phone||'').replace(/'/g,"\\'")}', \`${(c.address||'').replace(/`/g,'\\`')}\`, \`${(c.notes||'').replace(/`/g,'\\`')}\`)">Edit</button>
+        <button class="btn btn-sm btn-danger" onclick="deleteCustomer(${c.id})">Delete</button>
+      </td>
+    </tr>
+  `).join('');
+}
+
+function showAddForm() {
+  document.getElementById('customer-form').style.display = 'block';
+  document.getElementById('form-title').textContent = 'Add Customer';
+  document.getElementById('edit-id').value = '';
+  ['cust-name','cust-email','cust-phone','cust-address','cust-notes'].forEach(id => document.getElementById(id).value = '');
+  document.getElementById('form-error').style.display = 'none';
+}
+function hideForm() { document.getElementById('customer-form').style.display = 'none'; }
+
+function editCustomer(id, name, email, phone, address, notes) {
+  document.getElementById('customer-form').style.display = 'block';
+  document.getElementById('form-title').textContent = 'Edit Customer';
+  document.getElementById('edit-id').value = id;
+  document.getElementById('cust-name').value = name;
+  document.getElementById('cust-email').value = email;
+  document.getElementById('cust-phone').value = phone;
+  document.getElementById('cust-address').value = address;
+  document.getElementById('cust-notes').value = notes;
+  document.getElementById('form-error').style.display = 'none';
+}
+
+async function saveCustomer() {
+  const id = document.getElementById('edit-id').value;
+  const data = {
+    name: document.getElementById('cust-name').value,
+    email: document.getElementById('cust-email').value,
+    phone: document.getElementById('cust-phone').value,
+    address: document.getElementById('cust-address').value,
+    notes: document.getElementById('cust-notes').value,
+  };
+  if (!data.name) { document.getElementById('form-error').textContent = 'Name is required.'; document.getElementById('form-error').style.display = 'block'; return; }
+
+  const url = id ? `/api/customers/${id}` : '/api/customers';
+  const method = id ? 'PUT' : 'POST';
+  const res = await API.fetch(url, {method, body: JSON.stringify(data)});
+  if (!res) return;
+  if (!res.ok) { const err = await res.json(); document.getElementById('form-error').textContent = err.detail; document.getElementById('form-error').style.display = 'block'; return; }
+  hideForm();
+  loadCustomers();
+}
+
+async function deleteCustomer(id) {
+  if (!confirm('Delete this customer?')) return;
+  const res = await API.fetch(`/api/customers/${id}`, {method:'DELETE'});
+  if (res) loadCustomers();
+}
+
+loadCustomers();
+</script>
+</body>
+</html>

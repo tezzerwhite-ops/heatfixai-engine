@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dashboard — AI Quoting Engine</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<nav class="nav">
+  <a href="/app" class="nav-brand">&#9889; Quote<span>Engine</span></a>
+  <div class="nav-links">
+    <a href="/app" class="active">Dashboard</a>
+    <a href="/app/quote/new">New Quote</a>
+    <a href="/app/customers">Customers</a>
+    <a href="/app/settings">Settings</a>
+    <a href="#" id="logout-btn" style="color:var(--grey-400);">Logout</a>
+  </div>
+</nav>
+
+<div class="container page">
+  <div class="flex-between mb-3">
+    <h2 style="color:var(--navy);">Dashboard</h2>
+    <a href="/app/quote/new" class="btn btn-primary">+ New Quote</a>
+  </div>
+
+  <!-- Stats -->
+  <div class="grid-4 mb-3">
+    <div class="card stat-card">
+      <div class="stat-number" id="stat-total">-</div>
+      <div class="stat-label">Total Quotes</div>
+    </div>
+    <div class="card stat-card">
+      <div class="stat-number" id="stat-sent">-</div>
+      <div class="stat-label">Sent</div>
+    </div>
+    <div class="card stat-card">
+      <div class="stat-number" id="stat-accepted">-</div>
+      <div class="stat-label" style="color:var(--green);">Accepted</div>
+    </div>
+    <div class="card stat-card">
+      <div class="stat-number" id="stat-draft">-</div>
+      <div class="stat-label">Drafts</div>
+    </div>
+  </div>
+
+  <!-- Quotes Table -->
+  <div class="card">
+    <div class="card-header">Recent Quotes</div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Reference</th>
+            <th>Job</th>
+            <th>Customer</th>
+            <th>Status</th>
+            <th>Total</th>
+            <th>Date</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody id="quotes-tbody">
+          <tr><td colspan="7" style="text-align:center;color:var(--grey-400);">Loading...</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div id="no-quotes" style="text-align:center;padding:40px;display:none;">
+      <p style="font-size:18px;color:var(--grey-500);">No quotes yet</p>
+      <p class="text-muted">Create your first quote and start winning more jobs.</p>
+      <a href="/app/quote/new" class="btn btn-primary mt-2">Create First Quote</a>
+    </div>
+  </div>
+</div>
+
+<script>
+const API = {
+  headers: () => ({'Content-Type': 'application/json', 'Authorization': `Bearer ${localStorage.getItem('token')}`}),
+  async fetch(url, opts = {}) {
+    const res = await fetch(url, {...opts, headers: {...this.headers(), ...opts.headers}});
+    if (res.status === 401) { localStorage.removeItem('token'); window.location.href = '/login'; return; }
+    return res;
+  }
+};
+
+async function loadDashboard() {
+  const res = await API.fetch('/api/quotes');
+  if (!res) return;
+  const quotes = await res.json();
+
+  // Stats
+  const total = quotes.length;
+  const sent = quotes.filter(q => q.status === 'sent').length;
+  const accepted = quotes.filter(q => q.status === 'accepted').length;
+  const draft = quotes.filter(q => q.status === 'draft').length;
+  document.getElementById('stat-total').textContent = total;
+  document.getElementById('stat-sent').textContent = sent;
+  document.getElementById('stat-accepted').textContent = accepted;
+  document.getElementById('stat-draft').textContent = draft;
+
+  // Table
+  const tbody = document.getElementById('quotes-tbody');
+  if (quotes.length === 0) {
+    document.getElementById('no-quotes').style.display = 'block';
+    tbody.innerHTML = '';
+    return;
+  }
+  document.getElementById('no-quotes').style.display = 'none';
+  tbody.innerHTML = quotes.map(q => `
+    <tr>
+      <td><a href="/app/quote/${q.id}"><strong>${q.reference}</strong></a></td>
+      <td>${q.job_title || '-'}</td>
+      <td>${q.customer_name || '-'}</td>
+      <td><span class="badge badge-${q.status}">${q.status}</span></td>
+      <td>${q.total ? '£'+q.total.toFixed(2) : '-'}</td>
+      <td style="font-size:13px;color:var(--grey-500);">${new Date(q.created_at).toLocaleDateString('en-GB')}</td>
+      <td>
+        <a href="/app/quote/${q.id}" class="btn btn-sm btn-outline">View</a>
+      </td>
+    </tr>
+  `).join('');
+}
+
+document.getElementById('logout-btn').addEventListener('click', () => {
+  localStorage.removeItem('token');
+  window.location.href = '/';
+});
+
+loadDashboard();
+</script>
+</body>
+</html>

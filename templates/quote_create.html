@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>New Quote — AI Quoting Engine</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<nav class="nav">
+  <a href="/app" class="nav-brand">&#9889; Quote<span>Engine</span></a>
+  <div class="nav-links">
+    <a href="/app">Dashboard</a>
+    <a href="/app/quote/new" class="active">New Quote</a>
+    <a href="/app/customers">Customers</a>
+    <a href="/app/settings">Settings</a>
+    <a href="#" onclick="localStorage.removeItem('token');window.location.href='/'">Logout</a>
+  </div>
+</nav>
+
+<div class="container page">
+  <div class="quote-wizard">
+    <h2 style="color:var(--navy); margin-bottom:8px;">Create New Quote</h2>
+    <p class="text-muted mb-3">Describe the job and our AI will handle the rest.</p>
+
+    <!-- Step 1: Describe Job -->
+    <div class="card" id="step-describe">
+      <div class="card-header">Step 1: Describe the Job</div>
+      <div class="form-group">
+        <label class="form-label">Customer (optional)</label>
+        <select id="customer-select" class="form-input">
+          <option value="">No customer selected</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Job Description</label>
+        <textarea id="job-description" class="form-input" rows="4" placeholder="e.g., Replace combi boiler in 3-bed semi-detached house. Existing boiler in airing cupboard upstairs. Customer wants like-for-like swap with 30kW Worcester Bosch."></textarea>
+      </div>
+      <button class="btn btn-primary" onclick="createQuote()">Generate Quote</button>
+      <div id="create-error" class="alert alert-error mt-2" style="display:none;"></div>
+      <div id="create-loading" style="display:none; text-align:center; padding:20px; color:var(--grey-500);">
+        AI is analysing your job description...
+      </div>
+    </div>
+
+    <!-- Step 2: Answer Questions -->
+    <div class="card" id="step-questions" style="display:none;">
+      <div class="card-header">Step 2: Answer AI Questions</div>
+      <p class="text-muted mb-2">The AI needs more details to price this job accurately.</p>
+      <div id="questions-container"></div>
+      <div id="questions-error" class="alert alert-error mt-2" style="display:none;"></div>
+      <button class="btn btn-primary" onclick="submitAnswers()">Generate Full Quote</button>
+      <div id="answers-loading" style="display:none; text-align:center; padding:20px; color:var(--grey-500);">
+        Building your quote...
+      </div>
+    </div>
+
+    <!-- Step 3: Review Quote -->
+    <div class="card" id="step-review" style="display:none;">
+      <div class="card-header flex-between">
+        <span id="quote-title">Quote Preview</span>
+        <span class="badge badge-draft">Draft</span>
+      </div>
+      <div id="quote-ref" style="color:var(--grey-500); font-size:14px; margin-bottom:16px;"></div>
+      <div id="line-items-container"></div>
+      <div class="totals-box mt-3" id="totals-container"></div>
+      <div class="flex gap-2 mt-3">
+        <button class="btn btn-primary" onclick="sendQuote()">Mark as Sent</button>
+        <button class="btn btn-outline" onclick="downloadPDF()">Download PDF</button>
+        <button class="btn btn-outline" onclick="window.location.href='/app'">Back to Dashboard</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const API = {
+  headers: () => ({'Content-Type': 'application/json', 'Authorization': `Bearer ${localStorage.getItem('token')}`}),
+  async fetch(url, opts = {}) {
+    const res = await fetch(url, {...opts, headers: {...this.headers(), ...opts.headers}});
+    if (res.status === 401) { localStorage.removeItem('token'); window.location.href = '/login'; return null; }
+    return res;
+  }
+};
+
+let currentQuoteId = null;
+
+async function loadCustomers() {
+  const res = await API.fetch('/api/customers');
+  if (!res) return;
+  const customers = await res.json();
+  const sel = document.getElementById('customer-select');
+  customers.forEach(c => {
+    const opt = document.createElement('option');
+    opt.value = c.id;
+    opt.textContent = c.name;
+    sel.appendChild(opt);
+  });
+}
+
+async function createQuote() {
+  const desc = document.getElementById('job-description').value.trim();
+  const customerId = document.getElementById('customer-select').value;
+  if (!desc) { showError('create-error', 'Please describe the job.'); return; }
+
+  document.getElementById('create-loading').style.display = 'block';
+  document.getElementById('create-error').style.display = 'none';
+
+  const res = await API.fetch('/api/quotes/create', {
+    method: 'POST',
+    body: JSON.stringify({job_description: desc, customer_id: customerId ? parseInt(customerId) : null})
+  });
+  document.getElementById('create-loading').style.display = 'none';
+  if (!res) return;
+
+  const data = await res.json();
+  if (!res.ok) { showError('create-error', data.detail || 'Failed to create quote.'); return; }
+
+  currentQuoteId = data.quote_id;
+  document.getElementById('step-describe').style.display = 'none';
+  document.getElementById('step-questions').style.display = 'block';
+
+  const container = document.getElementById('questions-container');
+  if (data.questions && data.questions.length > 0) {
+    container.innerHTML = data.questions.map((q, i) => `
+      <div class="question-item">
+        <div class="question-text">${q}</div>
+        <input type="text" class="form-input answer-input" data-question="${q.replace(/"/g, '&quot;')}" placeholder="Your answer...">
+      </div>
+    `).join('');
+  } else {
+    container.innerHTML = '<p class="text-muted">No clarifying questions needed. Click below to generate the quote.</p>';
+  }
+}
+
+async function submitAnswers() {
+  const inputs = document.querySelectorAll('.answer-input');
+  const answers = Array.from(inputs).map(inp => ({
+    question: inp.dataset.question,
+    answer: inp.value.trim() || 'Not specified'
+  }));
+
+  document.getElementById('answers-loading').style.display = 'block';
+  document.getElementById('questions-error').style.display = 'none';
+
+  const res = await API.fetch(`/api/quotes/${currentQuoteId}/clarify`, {
+    method: 'POST',
+    body: JSON.stringify({quote_id: currentQuoteId, job_description: '', answers})
+  });
+  document.getElementById('answers-loading').style.display = 'none';
+  if (!res) return;
+
+  const data = await res.json();
+  if (!res.ok) { showError('questions-error', data.detail || 'Failed to generate quote.'); return; }
+
+  document.getElementById('step-questions').style.display = 'none';
+  document.getElementById('step-review').style.display = 'block';
+  displayQuote(data);
+}
+
+function displayQuote(quote) {
+  document.getElementById('quote-title').textContent = quote.job_title || 'Quote';
+  document.getElementById('quote-ref').textContent = `Reference: ${quote.reference}`;
+
+  const items = quote.line_items || [];
+  let html = '<div class="line-item-row line-item-header"><span>Description</span><span>Qty/Hrs</span><span>Unit Price</span><span>Total</span></div>';
+  items.forEach(item => {
+    html += `<div class="line-item-row">
+      <span>${item.description}</span>
+      <span>${item.quantity.toFixed(1)}</span>
+      <span>£${item.unit_price.toFixed(2)}</span>
+      <span>£${item.total.toFixed(2)}</span>
+    </div>`;
+  });
+  document.getElementById('line-items-container').innerHTML = html;
+
+  document.getElementById('totals-container').innerHTML = `
+    <div class="totals-row"><span>Labour</span><span>£${(quote.total_labour||0).toFixed(2)}</span></div>
+    <div class="totals-row"><span>Materials</span><span>£${(quote.total_materials||0).toFixed(2)}</span></div>
+    <div class="totals-row"><span>Subtotal</span><span>£${(quote.subtotal||0).toFixed(2)}</span></div>
+    <div class="totals-row"><span>VAT (${(quote.vat_rate||20).toFixed(0)}%)</span><span>£${(quote.vat_amount||0).toFixed(2)}</span></div>
+    <div class="totals-row total"><span>TOTAL</span><span>£${(quote.total||0).toFixed(2)}</span></div>
+  `;
+}
+
+async function sendQuote() {
+  const res = await API.fetch(`/api/quotes/${currentQuoteId}/send`, {method: 'POST'});
+  if (!res) return;
+  window.location.href = `/app/quote/${currentQuoteId}`;
+}
+
+function downloadPDF() {
+  window.open(`/api/quotes/${currentQuoteId}/pdf`, '_blank');
+}
+
+function showError(id, msg) {
+  const el = document.getElementById(id);
+  el.textContent = msg;
+  el.style.display = 'block';
+}
+
+loadCustomers();
+</script>
+</body>
+</html>

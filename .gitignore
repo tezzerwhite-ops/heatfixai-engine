@@ -1,0 +1,7 @@
+.env
+fly.toml
+__pycache__/
+*.pyc
+data/
+uploads/
+*.db

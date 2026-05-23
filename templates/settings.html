@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Settings — AI Quoting Engine</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<nav class="nav">
+  <a href="/app" class="nav-brand">&#9889; Quote<span>Engine</span></a>
+  <div class="nav-links">
+    <a href="/app">Dashboard</a>
+    <a href="/app/quote/new">New Quote</a>
+    <a href="/app/customers">Customers</a>
+    <a href="/app/settings" class="active">Settings</a>
+    <a href="#" onclick="localStorage.removeItem('token');window.location.href='/'">Logout</a>
+  </div>
+</nav>
+
+<div class="container page">
+  <h2 style="color:var(--navy); margin-bottom:24px;">Settings</h2>
+
+  <div id="save-msg" class="alert alert-success" style="display:none;">Settings saved successfully.</div>
+
+  <div class="card">
+    <div class="card-header">Company Details</div>
+    <div class="grid-2">
+      <div class="form-group"><label class="form-label">Company Name</label><input type="text" id="company-name" class="form-input" placeholder="Your Company Ltd"></div>
+      <div class="form-group"><label class="form-label">Company Registration Number</label><input type="text" id="company-reg" class="form-input" placeholder="12345678"></div>
+      <div class="form-group"><label class="form-label">Email</label><input type="email" id="company-email" class="form-input" placeholder="info@yourcompany.co.uk"></div>
+      <div class="form-group"><label class="form-label">Phone</label><input type="text" id="company-phone" class="form-input" placeholder="020 1234 5678"></div>
+    </div>
+    <div class="form-group"><label class="form-label">Address</label><textarea id="company-address" class="form-input" rows="2" placeholder="123 High Street, London, SW1A 1AA"></textarea></div>
+  </div>
+
+  <div class="card">
+    <div class="card-header">Default Pricing</div>
+    <div class="grid-2">
+      <div class="form-group"><label class="form-label">Default Labour Rate (£/hour)</label><input type="number" id="labour-rate" class="form-input" step="0.50" min="20" max="200" value="45"></div>
+      <div class="form-group"><label class="form-label">VAT Rate (%)</label><input type="number" id="vat-rate" class="form-input" step="0.5" min="0" max="25" value="20"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-header">Subscription</div>
+    <div id="sub-info"><p class="text-muted">Loading...</p></div>
+    <div class="flex gap-2 mt-2">
+      <a href="/app/subscribe" class="btn btn-primary" id="upgrade-btn" style="display:none;">Upgrade Plan</a>
+      <button class="btn btn-outline" id="manage-sub-btn" style="display:none;" onclick="manageSubscription()">Manage Billing</button>
+    </div>
+  </div>
+
+  <button class="btn btn-primary mt-3" onclick="saveSettings()">Save All Settings</button>
+</div>
+
+<script>
+const API = {
+  headers: () => ({'Content-Type': 'application/json', 'Authorization': `Bearer ${localStorage.getItem('token')}`}),
+  async fetch(url, opts = {}) {
+    const res = await fetch(url, {...opts, headers: {...this.headers(), ...opts.headers}});
+    if (res.status === 401) { localStorage.removeItem('token'); window.location.href = '/login'; return null; }
+    return res;
+  }
+};
+
+async function loadSettings() {
+  const res = await API.fetch('/api/user/me');
+  if (!res) return;
+  const user = await res.json();
+  document.getElementById('company-name').value = user.company_name || '';
+  document.getElementById('company-reg').value = user.company_registration || '';
+  document.getElementById('company-email').value = user.company_email || '';
+  document.getElementById('company-phone').value = user.company_phone || '';
+  document.getElementById('company-address').value = user.company_address || '';
+  document.getElementById('labour-rate').value = user.default_labour_rate || 45;
+  document.getElementById('vat-rate').value = user.vat_rate || 20;
+
+  // Subscription info
+  const subHtml = `
+    <p>Plan: <span class="badge badge-${user.subscription_status}">${user.subscription_plan || 'basic'}</span>
+    &nbsp; Status: <span class="badge badge-${user.subscription_status}">${user.subscription_status}</span></p>
+    ${user.trial_end ? `<p class="text-muted">Trial ends: ${new Date(user.trial_end).toLocaleDateString('en-GB')}</p>` : ''}
+  `;
+  document.getElementById('sub-info').innerHTML = subHtml;
+
+  if (user.subscription_plan === 'basic' || !user.subscription_plan) {
+    document.getElementById('upgrade-btn').style.display = 'inline-flex';
+  }
+  if (user.stripe_customer_id) {
+    document.getElementById('manage-sub-btn').style.display = 'inline-flex';
+  }
+}
+
+async function saveSettings() {
+  const data = {
+    company_name: document.getElementById('company-name').value,
+    default_labour_rate: parseFloat(document.getElementById('labour-rate').value),
+    vat_rate: parseFloat(document.getElementById('vat-rate').value),
+    company_address: document.getElementById('company-address').value,
+    company_phone: document.getElementById('company-phone').value,
+    company_email: document.getElementById('company-email').value,
+    company_registration: document.getElementById('company-reg').value,
+  };
+  const res = await API.fetch('/api/user/settings', {method:'PUT', body: JSON.stringify(data)});
+  if (!res) return;
+  document.getElementById('save-msg').style.display = 'block';
+  setTimeout(() => document.getElementById('save-msg').style.display = 'none', 3000);
+}
+
+async function manageSubscription() {
+  const res = await API.fetch('/api/stripe/portal');
+  if (!res) return;
+  const data = await res.json();
+  window.open(data.url, '_blank');
+}
+
+loadSettings();
+</script>
+</body>
+</html>
