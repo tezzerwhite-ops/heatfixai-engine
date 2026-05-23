@@ -11,6 +11,12 @@ primary_region = "lhr"
   BASE_URL = "https://heatfixai.com"
   ENVIRONMENT = "production"
 
+[vm]
+  memory = "512mb"
+  cpu_kind = "shared"
+  cpus = 1
+  swap_size_mb = 512
+
 [mounts]
   source = "heatfixai_data"
   destination = "/app/data"
